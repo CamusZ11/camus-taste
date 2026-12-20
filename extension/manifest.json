@@ -1,0 +1,20 @@
+{
+  "manifest_version": 3,
+  "name": "Camus's Taste · Clipper",
+  "version": "1.1.0",
+  "description": "将网页、选区、文字、链接和 X 帖子收藏到本机的 Camus's Taste，由 Codex CLI 整理。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2CcXOA23htR4r5n6+cYgvX9msXYUuRoXDhzb+Ha9tyH75yGzMKyKMhPFRWnztFvOyt9TSn6qG+kYASzxahpT5sPNOxzBjJZMTAWO41NW+KUvIghm1I0nV+2BArPyWpqsyeZGKOW+GvKcDxXJ2T2Z1O+NH1dfQHcLc4uEkBTUQo9WhIDqvyGtA40IWxyD7lQ3L37bzErm/Y0CmInNDI/UE8dr47XdEyJAmyXCJoBIvD0pkhS44/7P8FhnXZPcedUoxwBzpmyORzbNyEr3rOC0FE6jhy6px9BNvJM3CvnIwMHcjFP6o0Uxa12S3vV9AncbmX1y8E0P+xZ3UQuqFACwKQIDAQAB",
+  "permissions": ["activeTab", "scripting", "contextMenus"],
+  "host_permissions": ["http://127.0.0.1/*", "https://pbs.twimg.com/*"],
+  "action": { "default_title": "收藏到 Camus's Taste", "default_popup": "popup.html" },
+  "icons": { "16": "16.png", "48": "48.png", "128": "128.png" },
+  "background": { "service_worker": "worker.js" },
+  "commands": {
+    "pick": { "suggested_key": { "default": "Alt+Shift+E" }, "description": "点选网页元素" },
+    "box": { "suggested_key": { "default": "Alt+Shift+S" }, "description": "框选截图" },
+    "page": { "suggested_key": { "default": "Alt+Shift+P" }, "description": "收藏当前网页" }
+  },
+  "content_scripts": [
+    { "matches": ["https://x.com/*", "https://twitter.com/*"], "js": ["capture.js", "posts.js"] }
+  ]
+}

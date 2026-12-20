@@ -1,0 +1,15 @@
+.venv/
+.env
+.env.*
+*.sqlite*
+*.db*
+captures/
+models/
+*.log
+.DS_Store
+__pycache__/
+*.py[cod]
+*.pem
+*.key
+*.crx
+.ruff_cache/

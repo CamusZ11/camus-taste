@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><title>Camus's Taste · Clipper</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      width: 292px;
+      padding: 14px;
+      background: #fff;
+      color: #1a2233;
+      font: 14px system-ui;
+    }
+    header,
+    button,
+    label {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header {
+      padding: 4px 7px 14px;
+      font-weight: 650;
+      font-size: 16px;
+    }
+    button {
+      width: 100%;
+      border: 0;
+      background: transparent;
+      cursor: pointer;
+      text-align: left;
+      padding: 10px;
+      border-radius: 8px;
+      color: inherit;
+      font: inherit;
+    }
+    button:hover,
+    button:focus-visible {
+      background: #eef0ff;
+      color: #414ccd;
+    }
+    svg {
+      width: 18px;
+      height: 18px;
+      color: #5361d8;
+    }
+    kbd {
+      font: 12px system-ui;
+      color: #70798d;
+      margin-left: auto;
+    }
+    button:first-child {
+      background: #4958d6;
+      color: white;
+    }
+    button:first-child svg,
+    button:first-child kbd {
+      color: white;
+    }
+    label {
+      border-top: 1px solid #e6e7ed;
+      padding: 11px 8px 4px;
+      color: #606c83;
+      font-size: 12px;
+      margin-top: 6px;
+    }
+    select {
+      font: inherit;
+      min-width: 0;
+      flex: 1;
+      border: 1px solid #d9ddea;
+      border-radius: 6px;
+      padding: 6px;
+    }
+    #err {
+      color: #b43b35;
+      line-height: 1.5;
+    }
+    #open {
+      color: #4958d6;
+      font-size: 13px;
+    }
+    #open span {
+      margin-left: auto;
+    }
+  </style>
+  <header><img width="24" src="48.png" />收藏到 Camus's Taste</header>
+  <main></main>
+  <label
+    >本次保存到<select aria-label="本次保存到">
+      <option value="0">个人</option>
+    </select></label
+  >
+  <div id="err" role="alert"></div>
+  <button id="open">打开灵感收藏<span>↗</span></button>
+  <div style="padding:4px 10px;color:#606c83;font-size:12px">收藏内容将发送至 Codex 整理</div>
+  <script src="popup.js"></script>
+</html>
