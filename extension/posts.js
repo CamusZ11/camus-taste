@@ -35,8 +35,9 @@
         kind: "post",
         url: path ? location.origin + path : location.href,
         author,
-        title: (author + " " + text.slice(0, 60)).trim() || "X 帖子",
-        text: text.slice(0, 16000),
+        title: (author + " " + text.slice(0, 60).toWellFormed()).trim() || "X 帖子",
+        text: text.slice(0, 64000).toWellFormed(),
+        partial: text.length > 64000,
         photos,
         rect: tasteClip.bounds(article.getBoundingClientRect()),
       });

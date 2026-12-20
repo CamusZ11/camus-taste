@@ -133,6 +133,24 @@ async function refreshClips() {
   if (n !== clipRequest) return;
   const changed = JSON.stringify(next) !== JSON.stringify(clips);
   clips = next;
+  const panel = modal?.querySelector(".source-panel");
+  if (changed && panel && modal.open) {
+    const latest = clips.find((x) => x.id === panel.dataset.clip);
+    if (!latest || (latest.p !== p() && !latest.share)) close();
+    else if (
+      panel.dataset.version !== (latest.sourceVersion || "") ||
+      panel.dataset.status !== latest.status
+    ) {
+      const details = modal.querySelector(".clip-analysis");
+      if (details) details.innerHTML = analysisDetails(latest);
+      modal.querySelector(".clip-status").textContent = statuses[latest.status];
+      modal.querySelector(".dtop h2").textContent = latest.analysis?.title || latest.title;
+      const boxes = [...modal.querySelectorAll("input[name=groups]")];
+      if (!boxes.some((x) => x.defaultChecked !== x.checked))
+        for (const box of boxes) box.checked = box.defaultChecked = latest.groups.includes(+box.value);
+      showSources(latest, panel);
+    }
+  }
   if (changed && page === "saved" && $("#results")) $("#results").innerHTML = results();
   if (changed && page === "skill") renderPage();
 }
@@ -1068,12 +1086,118 @@ const statuses = {
   manual: "已校正",
   done: "已整理",
 };
+function sourceLabels(a) {
+  return (
+    (a.hasDom ? tag("网页实采") : "") +
+    (a.componentCount ? tag(a.hasDom ? "AI 组件" : "AI 复刻 × " + a.componentCount) : "")
+  );
+}
+function originalText(a) {
+  return a.text
+    ? '<section class="raw-text"><div class="between"><strong>原文</strong>' +
+        '<button class="link" id="copy-original">复制原文</button></div><pre class="explain evidence">' +
+        esc(a.text) +
+        "</pre></section>"
+    : "";
+}
+async function copySource(text, label) {
+  try {
+    await navigator.clipboard.writeText(text);
+    notice("已复制" + label);
+  } catch {
+    notice("无法自动复制，请选中内容手动复制");
+  }
+}
+async function showSources(a, panel) {
+  panel.dataset.version = a.sourceVersion || "";
+  panel.dataset.status = a.status;
+  if (!a.hasDom && !a.componentCount) {
+    panel.hidden = true;
+    panel.replaceChildren();
+    return;
+  }
+  panel.hidden = false;
+  const ticket = String(Number(panel.dataset.ticket || 0) + 1);
+  panel.dataset.ticket = ticket;
+  try {
+    const response = await fetch("/capture", {
+      method: "POST",
+      headers: { "X-Taste": "clip", "Content-Type": "application/json" },
+      body: JSON.stringify({ op: "source", id: a.id, p: p() }),
+    });
+    if (!response.ok) throw Error();
+    const items = await response.json();
+    if (!panel.isConnected || ticket !== panel.dataset.ticket) return;
+    if (!items.length) {
+      panel.hidden = true;
+      return;
+    }
+    let index = 0,
+      code = false;
+    function draw() {
+      const current = items[index];
+      const label = (item) =>
+        item.kind === "dom"
+          ? "网页实采"
+          : item.kind === "component"
+            ? "AI 组件"
+            : "AI 复刻 · 图 " + item.image;
+      panel.innerHTML =
+        '<div class="row source-tabs">' +
+        items
+          .map(
+            (item, n) =>
+              '<button aria-pressed="' + (n === index) + '" type="button">' + esc(label(item)) + "</button>",
+          )
+          .join("") +
+        '</div><div class="between source-toolbar"><b class="wrap">' +
+        esc(current.kind === "dom" ? "静态 HTML + CSS" : current.title) +
+        '</b><div class="row">' +
+        '<button type="button" class="link" id="toggle-source">' +
+        (code ? "预览" : "查看代码") +
+        "</button>" +
+        '<button type="button" class="link" id="copy-source">复制 HTML</button></div></div>' +
+        (code
+          ? '<pre class="code-view" tabindex="0"></pre>'
+          : '<iframe sandbox="" referrerpolicy="no-referrer" title="静态组件预览"></iframe>') +
+        (current.image
+          ? '<a class="source-ref" target="_blank" rel="noopener" href="' +
+            esc(a.pictures[current.image - 1]) +
+            '">对照原图 ' +
+            current.image +
+            " ↗</a>"
+          : "");
+      if (code) panel.querySelector("pre").textContent = current.html;
+      else
+        panel.querySelector("iframe").srcdoc =
+          "<!doctype html><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><style>body{margin:0;padding:12px;font:14px system-ui;color:#172139}</style>" +
+          current.html;
+      panel.querySelectorAll(".source-tabs button").forEach(
+        (button, n) =>
+          (button.onclick = () => {
+            index = n;
+            draw();
+          }),
+      );
+      panel.querySelector("#toggle-source").onclick = () => {
+        code = !code;
+        draw();
+      };
+      panel.querySelector("#copy-source").onclick = () => copySource(current.html, "HTML 和样式");
+    }
+    draw();
+  } catch {
+    panel.textContent = "代码读取失败，请重新打开收藏";
+  }
+}
+
 function clipCard(a) {
   const info = a.author || (a.url ? new URL(a.url).hostname : "本机图片");
   const groups = ["done", "manual"].includes(a.status)
     ? a.groups.map((n) => tag(domains[n], "active")).join("")
     : tag(statuses[a.status]);
-  const snippet = a.analysis?.summary || a.note || a.text || a.ocr || "";
+  const snippet =
+    (["text", "post"].includes(a.kind) && a.text) || a.analysis?.summary || a.note || a.text || a.ocr || "";
   return (
     '<article class="item clip-card">' +
     (a.pictures.length
@@ -1087,6 +1211,7 @@ function clipCard(a) {
       : "") +
     '<div class="row">' +
     groups +
+    sourceLabels(a) +
     tag(a.vote, a.vote === "不喜欢" ? "bad" : a.vote === "参考" ? "" : "green") +
     "</div>" +
     '<h3 class="wrap">' +
@@ -1149,6 +1274,22 @@ function clipAnalysis(a) {
     "</section>"
   );
 }
+function analysisDetails(a) {
+  return (
+    (a.analysis
+      ? '<details class="analysis-note"><summary>审美拆解</summary>' + clipAnalysis(a) + "</details>"
+      : clipAnalysis(a)) +
+    (a.analysis && a.title && a.title !== a.text ? '<small class="wrap">' + esc(a.title) + "</small>" : "") +
+    '<div class="row">' +
+    a.tags.map((x) => tag(x)).join("") +
+    "</div>" +
+    (a.ocr
+      ? '<details><summary>图片识别文字</summary><div class="explain evidence">' +
+        esc(a.ocr) +
+        "</div></details>"
+      : "")
+  );
+}
 function clipDetail(a) {
   const own = p() === a.p;
   const names = {
@@ -1167,12 +1308,18 @@ function clipDetail(a) {
   dialog(
     a.analysis?.title || a.title,
     '<div class="stack"><div class="row">' +
-      tag(statuses[a.status]) +
+      '<span class="tag clip-status">' +
+      esc(statuses[a.status]) +
+      "</span>" +
       scope(a.share) +
       "<small>" +
       esc(a.created.slice(0, 16).replace("T", " ")) +
       "</small></div>" +
-      (a.analysis && a.title ? '<strong class="wrap">' + esc(a.title) + "</strong>" : "") +
+      (a.partial
+        ? tag(a.hasDom || a.kind === "text" || a.kind === "post" ? "已保存部分内容" : "仅有截图")
+        : "") +
+      '<section class="source-panel" hidden></section>' +
+      originalText(a) +
       (a.author ? '<span class="wrap">' + esc(a.author) + "</span>" : "") +
       '<div class="source-images">' +
       a.pictures
@@ -1188,16 +1335,9 @@ function clipDetail(a) {
         )
         .join("") +
       "</div>" +
-      clipAnalysis(a) +
-      (a.text ? '<div class="explain evidence">' + esc(a.text) + "</div>" : "") +
-      '<div class="row">' +
-      a.tags.map((x) => tag(x)).join("") +
+      '<div class="clip-analysis stack">' +
+      analysisDetails(a) +
       "</div>" +
-      (a.ocr
-        ? '<details><summary>图片识别文字</summary><div class="explain evidence">' +
-          esc(a.ocr) +
-          "</div></details>"
-        : "") +
       (Object.keys(a.styles).length
         ? "<details><summary>元素样式</summary>" +
           Object.entries(a.styles)
@@ -1238,8 +1378,12 @@ function clipDetail(a) {
           btn("fromAsset:" + a.id, "提炼为候选偏好", "skill")
         : '<div class="wrap">' + a.groups.map((n) => tag(domains[n])).join(" ") + esc(a.note) + "</div>") +
       "</div>",
-    "detail",
+    "detail clip-detail",
   );
+  const panel = modal.querySelector(".source-panel");
+  panel.dataset.clip = a.id;
+  showSources(a, panel);
+  if (a.text) modal.querySelector("#copy-original").onclick = () => copySource(a.text, "原文");
 }
 function assetItem(a) {
   if (a.pictures) return clipCard(a);
@@ -2212,7 +2356,7 @@ async function act(action) {
     case "about":
       dialog(
         "Camus's Taste",
-        '<div class="stack"><p>审美库保存在本机。采集的图片、文字、样式和批注会由 Codex CLI 整理，消耗当前账号额度。切换左上角的项目，查看各自的作品和素材。</p><p>在创作对话里调用 personal-taste，提交网页区块、功能图图层或文字片段。选择后生成融合稿，回到对话继续修改。</p><p>示例赛马使用内置内容。偏好需经你确认，原始素材默认仅供当前项目使用。</p></div>',
+        '<div class="stack"><p>审美库保存在本机。采集的图片、文字、静态 HTML 片段、样式和批注会由 Codex CLI 整理，消耗当前账号额度。切换左上角的项目，查看各自的作品和素材。</p><p>在创作对话里调用 personal-taste，提交网页区块、功能图图层或文字片段。选择后生成融合稿，回到对话继续修改。</p><p>示例赛马使用内置内容。偏好需经你确认，原始素材默认仅供当前项目使用。</p></div>',
       );
       return;
   }

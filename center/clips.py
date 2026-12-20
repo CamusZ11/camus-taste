@@ -11,6 +11,7 @@ from io import BytesIO
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from markup import static_html
 from organize import OrganizeError, organize
 from PIL import Image
 
@@ -41,6 +42,9 @@ def setup():
         c.execute(
             "CREATE TABLE IF NOT EXISTS captures (id TEXT PRIMARY KEY, data TEXT NOT NULL, edit TEXT, due REAL, tries INTEGER DEFAULT 0)"
         )
+        c.execute(
+            "CREATE TABLE IF NOT EXISTS sources (clip TEXT PRIMARY KEY, original TEXT, generated TEXT)"
+        )
         c.execute("CREATE INDEX IF NOT EXISTS pending_captures ON captures(due)")
 
 
@@ -48,10 +52,23 @@ def fields(c):
     return json.loads(c.execute("SELECT value FROM library WHERE id=1").fetchone()[0])["projects"]
 
 
+def unicode_text(value):
+    return re.sub(r"[\ud800-\udfff]", "\ufffd", value)
+
+
+def decode(raw):
+    return json.loads(
+        raw,
+        object_hook=lambda obj: {
+            k: unicode_text(v) if isinstance(v, str) else v for k, v in obj.items()
+        },
+    )
+
+
 def check(value, n):
     if not isinstance(value, str):
         raise Bad()
-    return value.strip()[:n]
+    return unicode_text(value.strip()[:n])
 
 
 def clean_url(url):
@@ -91,9 +108,37 @@ def image(data):
 
 def listed(c, project, domain=None):
     for (raw,) in c.execute("SELECT data FROM captures ORDER BY rowid DESC"):
-        a = json.loads(raw)
+        a = decode(raw)
         if (a["p"] == project or a["share"]) and (domain is None or domain in a["groups"]):
             yield a
+
+
+def sources(c, ident, project):
+    row = c.execute(
+        "SELECT data,original,generated FROM captures JOIN sources ON id=clip WHERE id=?", (ident,)
+    ).fetchone()
+    if not row:
+        return []
+    a = decode(row[0])
+    if a["p"] != project and not a["share"]:
+        return []
+    return (
+        [{"kind": "dom", "title": "网页实采", "html": row[1], "image": 0}] if row[1] else []
+    ) + json.loads(row[2] or "[]")
+
+
+def save_components(c, a, items):
+    a["sourceVersion"] = secrets.token_hex(8)
+    if not items:
+        c.execute("UPDATE sources SET generated=NULL WHERE clip=?", (a["id"],))
+        a.pop("componentCount", None)
+        return
+    kind = "component" if a.get("hasDom") else "reconstruction"
+    c.execute(
+        "INSERT INTO sources(clip,generated) VALUES(?,?) ON CONFLICT(clip) DO UPDATE SET generated=excluded.generated",
+        (a["id"], json.dumps([dict(item, kind=kind) for item in items], ensure_ascii=False)),
+    )
+    a["componentCount"] = len(items)
 
 
 def commit(req, ext):
@@ -120,7 +165,8 @@ def commit(req, ext):
             images = req.get("images", [])
             if not isinstance(images, list) or len(images) > 5:
                 raise Bad()
-            if k in ("pick", "page", "box", "image") and not images:
+            html = static_html(unicode_text(req.get("html", ""))) if k in ("pick", "page") else ""
+            if k in ("pick", "page", "box", "image") and not images and not html:
                 raise Bad()
             if k == "url" and (req.get("text") or images):
                 raise Bad()
@@ -139,7 +185,7 @@ def commit(req, ext):
                 "url": url,
                 "note": check(req.get("note", ""), 1500),
                 "vote": req.get("vote", "参考"),
-                "text": check(req.get("text", ""), 16000),
+                "text": req.get("text", ""),
                 "author": check(req.get("author", ""), 240),
                 "element": check(req.get("element", ""), 40),
                 "styles": {check(key, 35): check(v, 180) for key, v in list(style.items())[:16]},
@@ -150,6 +196,13 @@ def commit(req, ext):
                 "d": group,
                 "tags": [],
             }
+            if not isinstance(a["text"], str) or len(a["text"]) > 64000:
+                raise Bad()
+            a["text"] = unicode_text(a["text"])
+            if html:
+                a["hasDom"] = True
+            if req.get("partial") is True:
+                a["partial"] = True
             if a["vote"] not in VOTES:
                 raise Bad()
             paths = []
@@ -164,6 +217,8 @@ def commit(req, ext):
                     "INSERT INTO captures(id,data,edit,due) VALUES(?,?,?,?)",
                     (ident, json.dumps(a), edit, time.time()),
                 )
+                if html:
+                    c.execute("INSERT INTO sources(clip,original) VALUES(?,?)", (ident, html))
                 c.commit()
             except Exception:
                 for path in paths:
@@ -175,10 +230,13 @@ def commit(req, ext):
         row = c.execute("SELECT data,edit FROM captures WHERE id=?", (ident,)).fetchone()
         if not row:
             raise Bad()
-        a = json.loads(row[0])
+        a = decode(row[0])
         if ext and (req.get("edit") != row[1] or not row[1] or op not in ("update", "undo")):
             raise Bad()
+        if op == "source" and not ext:
+            return sources(c, ident, p)
         if op in ("undo", "delete"):
+            c.execute("DELETE FROM sources WHERE clip=?", (ident,))
             c.execute("DELETE FROM captures WHERE id=?", (ident,))
             c.commit()
             for path in a["pictures"]:
@@ -249,9 +307,14 @@ def worker():
                 wake.clear()
                 continue
             ident, raw, due, tries = row
-            a = json.loads(raw)
+            a = decode(raw)
             result = None
             try:
+                if a.get("hasDom"):
+                    with db() as c:
+                        row = c.execute("SELECT original FROM sources WHERE clip=?", (ident,)).fetchone()
+                    if row:
+                        a["html"] = row[0]
                 result = organize(a, FILES)
             except OrganizeError as e:
                 error = str(e)
@@ -264,8 +327,9 @@ def worker():
                 ).fetchone()
                 if not latest:
                     continue
-                a = json.loads(latest[0])
+                a = decode(latest[0])
                 if result:
+                    save_components(c, a, result.pop("components", []))
                     if a.get("manualGroups"):
                         result["groups"] = a["groups"]
                     if a.get("ocr") and not a.get("analysis"):

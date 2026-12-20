@@ -33,7 +33,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 async function start(tab, kind, p = 0, info = {}) {
   if (!/^https?:/.test(tab.url || "")) throw Error("请在普通网页中使用");
   await chrome.action.setBadgeText({ text: "", tabId: tab.id });
-  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["capture.js"] });
+  await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["snapshot.js", "capture.js"] });
   return chrome.tabs.sendMessage(
     tab.id,
     { kind, p, link: info.linkUrl, selection: info.selectionText },
@@ -109,7 +109,7 @@ async function handle(msg, sender) {
       images.push(await capture(sender.tab, msg.rect));
       screenshot = true;
     } catch (e) {
-      if (msg.kind !== "post") throw Error("截图失败，请保持页面可见，稍后重试");
+      if (msg.kind !== "post" && !msg.html) throw Error("截图失败，请保持页面可见，稍后重试");
     }
   }
   if (msg.kind === "post" && ["x.com", "twitter.com"].includes(new URL(sender.url).hostname)) {
@@ -121,7 +121,8 @@ async function handle(msg, sender) {
   }
   if (msg.kind === "post" && !msg.text && !images.length) throw Error("帖子内容未能读取，请用工具栏框选截图");
   const result = await api({ ...msg, images });
-  let partial = "";
+  let partial =
+    msg.html && !screenshot ? "已存网页代码，未截屏" : msg.partial ? "已收藏，内容较长，仅保存部分" : "";
   if (msg.kind === "post") {
     if (!screenshot)
       partial = downloaded ? "✓ 已收藏帖子和配图，未截屏" : "已收藏帖子文字和链接，可用框选补存截图";

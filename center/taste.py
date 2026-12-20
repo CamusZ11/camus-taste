@@ -95,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
                     200,
                     encode(
                         [
-                            json.loads(r[0])
+                            clips.decode(r[0])
                             for r in c.execute("SELECT data FROM captures ORDER BY rowid DESC")
                         ]
                     ),
@@ -186,7 +186,7 @@ def validate(spec, domain):
 
 def cli():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["serve", "brief", "submit", "result", "feedback"])
+    parser.add_argument("action", choices=["serve", "brief", "submit", "result", "feedback", "source"])
     parser.add_argument("project", nargs="?")
     parser.add_argument("domain", nargs="?", choices=DOMAINS)
     parser.add_argument("--id")
@@ -217,6 +217,16 @@ def cli():
     def relevant(obj):
         return obj["d"] == domain and obj["p"] == project
 
+    if args.action == "source":
+        clips.setup()
+        a = next((x for x in clips.listed(con, project, domain) if x["id"] == args.id), None)
+        if not a:
+            raise ValueError("当前项目和领域没有这份素材")
+        return {
+            "text": a["text"],
+            "sources": clips.sources(con, a["id"], project),
+            "partial": a.get("partial", False),
+        }
     if args.action == "brief":
         clips.setup()
 
@@ -241,6 +251,9 @@ def cli():
                     "pictures",
                     "author",
                     "analysis",
+                    "hasDom",
+                    "componentCount",
+                    "partial",
                 ),
             )
             for a in clips.listed(con, project, domain)

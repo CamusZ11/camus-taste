@@ -220,7 +220,7 @@
             "display",
           ].map((k) => [k, style[k].slice(0, 180)]),
         );
-        data.text = (target.innerText || target.getAttribute("alt") || "").slice(0, 6000);
+        Object.assign(data, tasteSnapshot(target));
         data.element = target.localName;
       }
       save(data);
@@ -235,7 +235,7 @@
     else {
       if (kind === "page") {
         data.rect = viewport();
-        data.text = document.body.innerText.slice(0, 2500);
+        Object.assign(data, tasteSnapshot(document.body));
       }
       if (kind === "url" && msg.link) {
         data.url = msg.link;
@@ -244,12 +244,14 @@
         } catch {}
       }
       if (kind === "text") {
-        data.text = (msg.selection || getSelection()?.toString() || "").trim().slice(0, 16000);
-        if (!data.text) {
+        const selection = msg.selection || getSelection()?.toString() || "";
+        data.text = selection.slice(0, 64000).toWellFormed();
+        data.partial = selection.length > data.text.length;
+        if (!data.text.trim()) {
           respond({ error: "请先选中要保存的文字" });
           return;
         }
-        data.title = data.text.slice(0, 56);
+        data.title = data.text.slice(0, 56).toWellFormed();
       }
       save(data);
     }
